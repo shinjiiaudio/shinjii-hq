@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { Glass } from '../components/primitives';
 import { TopBar } from '../components/Shell';
 import { addDays, sameDay, weekdayMon } from '../lib/time';
-import { SPLITS, splitFor } from '../lib/training';
+import { useGame } from '../state/game';
+import { dayName as workoutName, estMinutes, plannedFor, type DayId } from '../lib/workouts';
 
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
@@ -18,13 +19,14 @@ function monthGrid(year: number, month: number): Date[] {
 }
 
 export default function PlanMonth() {
+  const game = useGame();
+  const splitFor = (d: Date): DayId => plannedFor(game.split, d);
   const today = new Date();
   const [selected, setSelected] = useState(today);
   const days = monthGrid(today.getFullYear(), today.getMonth());
   const weekAhead = addDays(today, 7);
 
   const code = splitFor(selected);
-  const split = SPLITS[code];
   const isToday = sameDay(selected, today);
   const dayName = isToday ? 'Today' : selected.toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short' });
 
@@ -51,8 +53,8 @@ export default function PlanMonth() {
           {days.map((d) => {
             const inMonth = d.getMonth() === today.getMonth();
             const isSel = sameDay(d, selected);
-            const upcomingGym = d > today && d <= weekAhead && splitFor(d) !== 'RS';
-            const todayGym = sameDay(d, today) && splitFor(d) !== 'RS';
+            const upcomingGym = d > today && d <= weekAhead && splitFor(d) !== 'rest';
+            const todayGym = sameDay(d, today) && splitFor(d) !== 'rest';
             const dot = isSel ? (todayGym || upcomingGym ? 'var(--on-solid)' : 'transparent') : upcomingGym || todayGym ? 'var(--accent)' : 'transparent';
             return (
               <button
@@ -93,17 +95,17 @@ export default function PlanMonth() {
               width: 10,
               height: 10,
               borderRadius: '50%',
-              background: code === 'RS' ? 'var(--faint)' : 'var(--accent)',
-              boxShadow: code === 'RS' ? 'none' : '0 0 calc(14px * var(--glow)) var(--accent)',
+              background: code === 'rest' ? 'var(--faint)' : 'var(--accent)',
+              boxShadow: code === 'rest' ? 'none' : '0 0 calc(14px * var(--glow)) var(--accent)',
             }}
           />
           <div style={{ flex: 1 }}>
             <div className="label">
-              {dayName} · {code === 'RS' ? 'rest day' : 'gym planned'}
+              {dayName} · {code === 'rest' ? 'rest day' : 'gym planned'}
             </div>
-            <div style={{ fontSize: 18, fontWeight: 600 }}>{split.name}</div>
+            <div style={{ fontSize: 18, fontWeight: 600 }}>{workoutName(code)}</div>
           </div>
-          {code !== 'RS' && <span className="muted" style={{ fontSize: 12 }}>~{split.minutes} min</span>}
+          {code !== 'rest' && <span className="muted" style={{ fontSize: 12 }}>~{estMinutes(code, game.setsPerExercise)} min</span>}
         </div>
       </Glass>
     </div>

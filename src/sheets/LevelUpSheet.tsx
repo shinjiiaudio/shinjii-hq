@@ -27,7 +27,9 @@ export function LevelUpSheet({ tree, onClose }: { tree: Tree; onClose: () => voi
       </Hero>
       <div className="row">
         <span style={{ fontSize: 15 }}>Unlockable now</span>
-        <span className="label">{unlockable.length ? unlockable.map((s) => s.name).join(' · ') : 'Rank up an existing skill'}</span>
+        <span className="label">
+          {tree === 'body' ? 'Body skills rank up from your stats' : unlockable.length ? unlockable.map((s) => s.name).join(' · ') : 'Rank up an existing skill'}
+        </span>
       </div>
       <div style={{ display: 'flex', gap: 8 }}>
         <button

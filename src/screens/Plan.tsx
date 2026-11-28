@@ -1,50 +1,29 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Carousel } from '../components/Carousel';
-import { CalendarIcon, CheckIcon, SendIcon } from '../components/Icons';
+import { CalendarIcon, SendIcon } from '../components/Icons';
 import { ArcDots } from '../components/ArcDots';
+import { ItemRow } from '../components/ItemRow';
 import { DotBar, Glass, Hero } from '../components/primitives';
 import { TopBar } from '../components/Shell';
 import { useGame } from '../state/game';
 import { levelOf, xpIntoLevel, XP_PER_LEVEL } from '../lib/skills';
-import { minutesNow } from '../lib/time';
-
-/** "Laundry, 2 samples. Until 7pm" → blocks + optional end time (minutes). */
-export function parsePlan(input: string): { items: string[]; until: number | null } {
-  let until: number | null = null;
-  const text = input.replace(/\buntil\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i, (_m, h: string, m: string | undefined, ap: string | undefined) => {
-    const hr = Number(h);
-    const mer = ap?.toLowerCase();
-    // No am/pm: 1–11 reads as afternoon/evening ("until 7" → 7pm).
-    const hour = mer === 'am' ? hr % 12 : mer === 'pm' ? (hr % 12) + 12 : hr >= 1 && hr <= 11 ? hr + 12 : hr % 24;
-    until = Math.min(23 * 60, hour * 60 + Number(m ?? 0));
-    return '';
-  });
-  const items = text
-    .split(/[,.;\n]|\band\b/i)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return { items, until };
-}
+import { energyStrategy } from '../lib/priority';
+import { duration, minutesNow } from '../lib/time';
 
 export default function Plan() {
   const game = useGame();
   const [draft, setDraft] = useState('');
-  const done = game.blocks.filter((b) => b.done).length;
+  const open = game.planOpen;
+  const done = game.planItems.filter((i) => i.done);
+  const total = game.doneToday + open.length;
   const left = Math.max(0, game.freeUntil - minutesNow());
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const { items, until } = parsePlan(draft);
-    if (until !== null) game.setFreeUntil(until);
-    if (items.length) game.setBlocks(items);
+    if (!draft.trim()) return;
+    game.addPlanTasks(draft);
     setDraft('');
-  };
-
-  const useTasks = () => {
-    const existing = new Set(game.blocks.map((b) => b.text));
-    const tasks = game.mind.filter((m) => m.kind === 'tasks' && !existing.has(m.text)).map((m) => m.text);
-    if (tasks.length) game.setBlocks(tasks);
   };
 
   return (
@@ -63,17 +42,17 @@ export default function Plan() {
         <Hero tone="magenta">
           <div className="row">
             <span className="label label--strong">Day progress</span>
-            <span className="label label--strong">{Math.round(left / 60)}h left</span>
+            <span className="label label--strong">{duration(left)} left</span>
           </div>
           <div style={{ display: 'grid', justifyItems: 'center', gap: 4, padding: '6px 0' }}>
             <div className="big" style={{ fontSize: 52 }}>
-              {done}/{game.blocks.length}
+              {game.doneToday}/{total}
             </div>
             <span className="muted" style={{ fontSize: 13 }}>
               blocks done
             </span>
           </div>
-          <ArcDots progress={game.blocks.length ? done / game.blocks.length : 0} />
+          <ArcDots progress={total ? game.doneToday / total : 0} />
         </Hero>
         <Hero tone="ember">
           <span className="label label--strong">Grit today</span>
@@ -92,16 +71,16 @@ export default function Plan() {
       <Glass radius={28}>
         <form className="stack" style={{ gap: 12 }} onSubmit={submit}>
           <p className="muted" style={{ margin: 0 }}>
-            Tell me what you need to get done and how long you've got. I'll plan around your calendar and gym day.
+            Tell me what you need to get done and how long you've got. I'll order it by your energy and plan around your gym day.
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            <button type="button" className="chip" onClick={game.finishCurrentBlock}>
+            <button type="button" className="chip" onClick={game.finishTop} disabled={!open.length}>
               Finished current
             </button>
-            <button type="button" className="chip" onClick={() => game.setFreeUntil(Math.min(23 * 60, game.freeUntil + 30))}>
+            <button type="button" className="chip" onClick={() => game.setFreeUntil(Math.min(23 * 60 + 59, game.freeUntil + 30))}>
               30 min behind
             </button>
-            <button type="button" className="chip" onClick={useTasks}>
+            <button type="button" className="chip" onClick={game.pullTasksIntoPlan}>
               Use my tasks
             </button>
           </div>
@@ -117,24 +96,31 @@ export default function Plan() {
         </form>
       </Glass>
 
-      {game.blocks.length > 0 && (
-        <Glass radius={26} padding="6px 16px" as="ul" style={{ listStyle: 'none', margin: 0 }}>
-          {game.blocks.map((b) => (
-            <li key={b.id} className="list-row">
-              <button
-                type="button"
-                role="checkbox"
-                aria-checked={b.done}
-                aria-label={b.text}
-                onClick={() => game.toggleBlock(b.id)}
-                className={b.done ? 'icon-btn icon-btn--sm icon-btn--solid' : 'icon-btn icon-btn--sm glass'}
-              >
-                {b.done && <CheckIcon />}
+      {open.length + done.length > 0 ? (
+        <Glass radius={26} padding="10px 16px">
+          <div className="row" style={{ paddingBottom: 2 }}>
+            <span className="label label--strong">{energyStrategy(game.energy)}</span>
+            {done.length > 0 && (
+              <button type="button" className="chip" style={{ height: 26 }} onClick={game.clearDone}>
+                Clear done
               </button>
-              <span style={{ flex: 1, fontSize: 15, textDecoration: b.done ? 'line-through' : 'none', color: b.done ? 'var(--muted)' : 'var(--text)' }}>{b.text}</span>
-            </li>
-          ))}
+            )}
+          </div>
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            {open.map((it, i) => (
+              <ItemRow key={it.id} item={it} showKind={false} badge={i === 0 ? 'Up next' : undefined} />
+            ))}
+            {done.map((it) => (
+              <ItemRow key={it.id} item={it} showKind={false} />
+            ))}
+          </ul>
         </Glass>
+      ) : (
+        game.doneToday > 0 && (
+          <p className="muted" style={{ margin: 0, textAlign: 'center' }}>
+            Run complete · {game.doneToday} {game.doneToday === 1 ? 'block' : 'blocks'} done today. List cleared.
+          </p>
+        )
       )}
     </div>
   );

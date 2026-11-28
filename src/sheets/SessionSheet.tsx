@@ -1,24 +1,11 @@
-import { DotBar, DotDome } from '../components/primitives';
+import { DotDome } from '../components/primitives';
 import { Sheet } from '../components/Sheet';
 import { useGame } from '../state/game';
-import { useUi } from '../state/ui';
-import { xpIntoLevel, XP_PER_LEVEL } from '../lib/skills';
-import { sessionRewards, SPLITS, type SplitCode } from '../lib/training';
+import { fmtWeight } from '../lib/workouts';
 
-export function SessionSheet({ split, onClose }: { split: SplitCode; onClose: () => void }) {
-  const game = useGame();
-  const { open } = useUi();
-  const s = SPLITS[split];
-  const rewards = sessionRewards(split);
-  const total = rewards.reduce((n, r) => n + r.xp, 0);
-  const bodyGain = rewards.filter((r) => r.tree === 'body').reduce((n, r) => n + r.xp, 0);
-  const after = xpIntoLevel(game.xp.body + bodyGain);
-
-  const collect = () => {
-    const leveled = game.collectSession(split);
-    if (leveled.length) open({ kind: 'levelUp', tree: leveled[0] });
-    else onClose();
-  };
+export function SessionSheet({ onClose }: { onClose: () => void }) {
+  const { lastSummary: s } = useGame();
+  if (!s) return null;
 
   return (
     <Sheet label="Session complete" onClose={onClose}>
@@ -29,13 +16,13 @@ export function SessionSheet({ split, onClose }: { split: SplitCode; onClose: ()
         <DotDome width={130} />
         <div style={{ marginTop: 6, display: 'grid', justifyItems: 'center', gap: 2 }}>
           <div className="big" style={{ fontSize: 50 }}>
-            +{total}
+            +{s.total}
           </div>
           <span className="muted">XP · {s.minutes} min</span>
         </div>
       </div>
       <div>
-        {rewards.map((r, i) => (
+        {s.lines.map((r, i) => (
           <div key={r.label} className="row" style={{ padding: '9px 0', borderTop: i ? '1px solid var(--line)' : 0 }}>
             <span>
               {r.label}{' '}
@@ -47,18 +34,26 @@ export function SessionSheet({ split, onClose }: { split: SplitCode; onClose: ()
           </div>
         ))}
       </div>
-      <div style={{ display: 'grid', gap: 6 }}>
-        <div className="row row--baseline">
-          <span className="label" style={{ color: 'var(--accent)' }}>
-            {s.name}
-          </span>
-          <span style={{ fontSize: 11 }}>
-            {after} / {XP_PER_LEVEL}
-          </span>
+      {s.lifts.length > 0 && (
+        <div>
+          <span className="label label--strong">Weights vs last time</span>
+          {s.lifts.map((l) => {
+            const d = Math.round((l.to - l.from) * 10) / 10;
+            return (
+              <div key={l.e} className="row" style={{ padding: '8px 0', borderTop: '1px solid var(--line)', fontSize: 14 }}>
+                <span style={{ flex: 1, minWidth: 0 }}>{l.e}</span>
+                <span className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                  {fmtWeight(l.e, l.from)} → {fmtWeight(l.e, l.to)}
+                </span>
+                <span style={{ minWidth: 52, textAlign: 'right', color: d > 0 ? 'var(--accent)' : d < 0 ? 'var(--ember)' : 'var(--muted)' }}>
+                  {d > 0 ? `▲ ${d}` : d < 0 ? `▼ ${-d}` : '='}
+                </span>
+              </div>
+            );
+          })}
         </div>
-        <DotBar value={after / XP_PER_LEVEL} color="var(--accent)" label="Body XP after this session" />
-      </div>
-      <button type="button" className="btn btn--primary btn--block" onClick={collect}>
+      )}
+      <button type="button" className="btn btn--primary btn--block" onClick={onClose}>
         Collect XP
       </button>
     </Sheet>

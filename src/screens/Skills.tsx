@@ -4,6 +4,7 @@ import { Carousel } from '../components/Carousel';
 import { DotBar, Glass, Hero, LevelPill } from '../components/primitives';
 import { TopBar } from '../components/Shell';
 import { useGame } from '../state/game';
+import { BODY_RANK_XP, BODY_SKILLS, BODY_TIERS, rankOf } from '../lib/bodySkills';
 import { levelOf, SKILL_TREES, TREE_ORDER, TREES, xpIntoLevel, XP_PER_LEVEL, type Skill, type Tree } from '../lib/skills';
 
 function SkillNode({ skill, rank, unlocked, selected, onSelect }: { skill: Skill; rank: number; unlocked: boolean; selected: boolean; onSelect: () => void }) {
@@ -46,6 +47,67 @@ const Connector = () => (
     style={{ width: 1, height: 16, margin: '0 auto', backgroundImage: 'linear-gradient(var(--track-dot) 50%, transparent 50%)', backgroundSize: '1px 4px' }}
   />
 );
+
+/** Body skills rank up on their own from logged lifts, weigh-ins and protein days. */
+function BodyTreeView() {
+  const { bodyStats } = useGame();
+  const [selected, setSelected] = useState(BODY_TIERS[0][0].id);
+  const tiers = [...BODY_TIERS].reverse();
+  const sel = BODY_SKILLS.find((s) => s.id === selected)!;
+  const rank = rankOf(sel, bodyStats);
+  const value = sel.value(bodyStats);
+  const next = sel.thresholds[rank];
+
+  return (
+    <div style={{ display: 'grid', justifyItems: 'center' }}>
+      {tiers.map((tier, i) => (
+        <Fragment key={i}>
+          <div style={{ display: 'flex', gap: 18 }}>
+            {tier.map((s) => (
+              <SkillNode
+                key={s.id}
+                skill={{ id: s.id, abbr: s.abbr, name: s.name, maxRank: s.thresholds.length }}
+                rank={rankOf(s, bodyStats)}
+                unlocked
+                selected={selected === s.id}
+                onSelect={() => setSelected(s.id)}
+              />
+            ))}
+          </div>
+          {i < tiers.length - 1 && (
+            <>
+              <div style={{ height: 6 }} />
+              <Connector />
+            </>
+          )}
+        </Fragment>
+      ))}
+      <div style={{ width: '100%', marginTop: 16, display: 'grid', gap: 8 }}>
+        <div className="row row--baseline">
+          <span style={{ fontWeight: 600 }}>{sel.name}</span>
+          <span className="label">
+            Rank {rank} / {sel.thresholds.length} · +{BODY_RANK_XP} XP per rank
+          </span>
+        </div>
+        <span className="muted" style={{ fontSize: 13 }}>
+          {sel.how}
+        </span>
+        {next !== undefined ? (
+          <>
+            <DotBar value={value / next} color="var(--tree-body)" label={`${sel.name} progress`} />
+            <span className="label">
+              {sel.unit(value)} · next rank at {sel.unit(next)}
+            </span>
+          </>
+        ) : (
+          <span className="label" style={{ color: 'var(--accent)' }}>
+            Maxed · {sel.unit(value)}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function TreeView({ tree }: { tree: Tree }) {
   const game = useGame();
@@ -121,7 +183,7 @@ export default function Skills() {
             <Hero key={t} tone={TREES[t].tone} style={{ flexBasis: 290 }}>
               <div className="row">
                 <span className="label label--strong">{TREES[t].name} tree</span>
-                <span className="label label--strong">{game.perkPoints} pts</span>
+                <span className="label label--strong">{t === 'body' ? 'earned from stats' : `${game.perkPoints} pts`}</span>
               </div>
               <div style={{ display: 'grid', justifyItems: 'center', gap: 4, padding: '4px 0' }}>
                 <div className="big" style={{ fontSize: 46 }}>
@@ -137,7 +199,7 @@ export default function Skills() {
         })}
       </Carousel>
       <Glass radius={28}>
-        <TreeView tree={tree} />
+        {tree === 'body' ? <BodyTreeView /> : <TreeView tree={tree} />}
       </Glass>
     </div>
   );

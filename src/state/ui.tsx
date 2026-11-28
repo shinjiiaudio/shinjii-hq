@@ -1,13 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import type { Tree } from '../lib/skills';
-import type { SplitCode } from '../lib/training';
 
-export type SheetState =
-  | { kind: 'settings' }
-  | { kind: 'fuelGoal' }
-  | { kind: 'session'; split: SplitCode }
-  | { kind: 'levelUp'; tree: Tree }
-  | null;
+/** Level-up popups are queued in game state, not here. */
+export type SheetState = { kind: 'settings' } | { kind: 'fuelGoal' } | { kind: 'session' } | null;
 
 const Ctx = createContext<{ sheet: SheetState; open: (s: SheetState) => void; close: () => void } | null>(null);
 

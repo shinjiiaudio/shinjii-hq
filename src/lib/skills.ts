@@ -50,7 +50,7 @@ export const SKILL_TREES: Record<Tree, Tier[]> = {
       ],
     },
   ],
-  // Body skills aren't in the design yet.
+  // Body skills are earned from stats — see bodySkills.ts.
   body: [],
 };
 

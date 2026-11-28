@@ -1,34 +1,37 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Backdrop, Sidebar, TabBar, useIsDesktop } from './components/Shell';
 import Hud from './screens/Hud';
 import Plan from './screens/Plan';
 import PlanMonth from './screens/PlanMonth';
-import { Fuel, Training } from './screens/Body';
+import { Fuel, Session, Training } from './screens/Body';
 import Mind from './screens/Mind';
 import Skills from './screens/Skills';
+import { useGame } from './state/game';
 import { useUi } from './state/ui';
 import { SettingsSheet } from './sheets/SettingsSheet';
 import { FuelGoalSheet } from './sheets/FuelGoalSheet';
 import { SessionSheet } from './sheets/SessionSheet';
 import { LevelUpSheet } from './sheets/LevelUpSheet';
 
-function Sheets() {
+function Sheets({ inSession }: { inSession: boolean }) {
   const { sheet, close } = useUi();
-  if (!sheet) return null;
-  switch (sheet.kind) {
+  const { pendingLevelUps, ackLevelUp } = useGame();
+  switch (sheet?.kind) {
     case 'settings':
       return <SettingsSheet onClose={close} />;
     case 'fuelGoal':
       return <FuelGoalSheet onClose={close} />;
     case 'session':
-      return <SessionSheet split={sheet.split} onClose={close} />;
-    case 'levelUp':
-      return <LevelUpSheet tree={sheet.tree} onClose={close} />;
+      return <SessionSheet onClose={close} />;
   }
+  // Level-ups queue up and show once nothing else is open.
+  if (pendingLevelUps.length && !inSession) return <LevelUpSheet key={pendingLevelUps[0]} tree={pendingLevelUps[0]} onClose={ackLevelUp} />;
+  return null;
 }
 
 export default function App() {
   const desktop = useIsDesktop();
+  const inSession = useLocation().pathname === '/body/session';
 
   const routes = (
     <Routes>
@@ -37,6 +40,7 @@ export default function App() {
       <Route path="/plan/month" element={<PlanMonth />} />
       <Route path="/body" element={<Training />} />
       <Route path="/body/fuel" element={<Fuel />} />
+      <Route path="/body/session" element={<Training />} />
       <Route path="/mind" element={<Mind />} />
       <Route path="/skills" element={<Skills />} />
       <Route path="*" element={<Navigate to="/" replace />} />
@@ -46,7 +50,7 @@ export default function App() {
   return (
     <>
       <Backdrop desktop={desktop} />
-      <div className="app">
+      <div className="app" aria-hidden={inSession || undefined}>
         {desktop ? (
           <div className="desktop">
             <Sidebar />
@@ -59,7 +63,8 @@ export default function App() {
           </>
         )}
       </div>
-      <Sheets />
+      {inSession && <Session />}
+      <Sheets inSession={inSession} />
     </>
   );
 }

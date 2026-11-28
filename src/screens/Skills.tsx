@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Carousel } from '../components/Carousel';
-import { DotBar, Glass, Hero, LevelPill } from '../components/primitives';
-import { TopBar } from '../components/Shell';
+import { DotBar, Glass, Hero } from '../components/primitives';
+import { ProfilePill, TopBar } from '../components/Shell';
 import { useGame } from '../state/game';
 import { BODY_RANK_XP, BODY_SKILLS, BODY_TIERS, rankOf } from '../lib/bodySkills';
 import { levelOf, SKILL_TREES, TREE_ORDER, TREES, xpIntoLevel, XP_PER_LEVEL, type Skill, type Tree } from '../lib/skills';
@@ -174,7 +174,7 @@ export default function Skills() {
 
   return (
     <div className="screen">
-      <TopBar right={<LevelPill level={game.overallLevel} />} />
+      <TopBar right={<ProfilePill />} />
       <Carousel label="Skill trees" onIndexChange={setIndex}>
         {TREE_ORDER.map((t) => {
           const xp = xpIntoLevel(game.xp[t]);

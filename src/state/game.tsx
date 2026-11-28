@@ -9,6 +9,7 @@ import { BODY_RANK_XP, BODY_SKILLS, rankOf, type BodyStats, type LiftLog } from 
 import {
   sessionXp,
   suggestedWeight,
+  suggestFor,
   WORKOUTS,
   type Muscle,
   type SplitId,
@@ -30,6 +31,14 @@ export interface Item {
   effort: Effort;
   createdAt: number;
   inPlan: boolean;
+  /** Scheduled day (from the calendar); joins the Plan on that day. */
+  due: string | null;
+  time: string | null;
+}
+
+export interface Profile {
+  name: string;
+  photo: string | null; // small data URL
 }
 
 export interface ActiveSession {
@@ -54,8 +63,10 @@ export const PROTEIN_BONUS_XP = 20;
 interface GameData {
   energy: number;
   freeUntil: number;
-  gymToday: boolean;
-  gymDay: string | null;
+  /** Gym sessions you booked yourself, by day. Nothing is booked automatically. */
+  gymPlans: Record<string, WorkoutId>;
+  profile: Profile;
+  bestStreak: number;
   xp: Record<Tree, number>;
   perkPoints: number;
   skills: Record<string, number>;
@@ -86,8 +97,9 @@ const EMPTY_MEALS: Record<MealKey, FoodItem[]> = { breakfast: [], lunch: [], din
 const INITIAL: GameData = {
   energy: 3,
   freeUntil: 18 * 60,
-  gymToday: false,
-  gymDay: null,
+  gymPlans: {},
+  profile: { name: '', photo: null },
+  bestStreak: 0,
   xp: { body: 0, mind: 0, grit: 0 },
   perkPoints: 0,
   skills: {},
@@ -137,7 +149,8 @@ function touchStreak(d: GameData): GameData {
   const today = dayKey();
   if (d.lastActive === today) return d;
   const yesterday = dayKey(addDays(new Date(), -1));
-  return { ...d, streak: d.lastActive === yesterday ? d.streak + 1 : 1, lastActive: today };
+  const streak = d.lastActive === yesterday ? d.streak + 1 : 1;
+  return { ...d, streak, bestStreak: Math.max(d.bestStreak ?? 0, streak), lastActive: today };
 }
 
 const statsOf = (d: GameData): BodyStats => ({
@@ -166,6 +179,8 @@ function awardBodyRanks(d: GameData): GameData {
 interface Legacy {
   mind?: { id: string; kind: Kind; text: string }[];
   blocks?: { id: string; text: string; done: boolean }[];
+  gymToday?: boolean;
+  gymDay?: string | null;
 }
 
 function normalize(raw: GameData & Legacy, today: string): GameData {
@@ -176,21 +191,26 @@ function normalize(raw: GameData & Legacy, today: string): GameData {
   if (!raw.items && (raw.mind?.length || raw.blocks?.length)) {
     const now = Date.now();
     base.items = [
-      ...(raw.mind ?? []).map((m, i) => ({ id: m.id, kind: m.kind, text: m.text, done: false, doneDay: null, effort: guessEffort(m.text), createdAt: now - i, inPlan: false })),
-      ...(raw.blocks ?? []).map((b, i) => ({ id: b.id, kind: 'tasks' as Kind, text: b.text, done: b.done, doneDay: b.done ? today : null, effort: guessEffort(b.text), createdAt: now + i, inPlan: !b.done })),
+      ...(raw.mind ?? []).map((m, i) => ({ id: m.id, kind: m.kind, text: m.text, done: false, doneDay: null, effort: guessEffort(m.text), createdAt: now - i, inPlan: false, due: null, time: null })),
+      ...(raw.blocks ?? []).map((b, i) => ({ id: b.id, kind: 'tasks' as Kind, text: b.text, done: b.done, doneDay: b.done ? today : null, effort: guessEffort(b.text), createdAt: now + i, inPlan: !b.done, due: null, time: null })),
     ];
   }
   delete (base as Legacy).mind;
   delete (base as Legacy).blocks;
+  delete (base as Legacy).gymToday;
+  delete (base as Legacy).gymDay;
 
-  // A new day drops finished tasks from the plan; open ones carry over.
-  const items = base.planDay === today ? base.items : base.items.map((i) => (i.inPlan && i.done ? { ...i, inPlan: false } : i));
+  let items = base.items.map((i) => ({ ...i, due: i.due ?? null, time: i.time ?? null }));
+  if (base.planDay !== today) {
+    // New day: finished tasks leave the plan, open ones carry over,
+    // and tasks scheduled for today join it.
+    items = items.map((i) => (i.inPlan && i.done ? { ...i, inPlan: false } : !i.done && i.due === today ? { ...i, inPlan: true } : i));
+  }
 
   return {
     ...base,
     items,
     planDay: today,
-    gymToday: base.gymDay === today && base.gymToday,
     meals: base.mealsDay === today ? base.meals : EMPTY_MEALS,
     streak: base.lastActive === today || base.lastActive === yesterday ? base.streak : 0,
   };
@@ -211,7 +231,7 @@ export function useGameStore() {
 
   const set = (fn: (d: GameData) => GameData) => setData((r) => awardBodyRanks(fn(normalize(r, dayKey()))));
 
-  const newItem = (kind: Kind, text: string, inPlan: boolean, i = 0): Item => ({
+  const newItem = (kind: Kind, text: string, inPlan: boolean, i = 0, due: string | null = null, time: string | null = null): Item => ({
     id: uid(),
     kind,
     text,
@@ -220,7 +240,12 @@ export function useGameStore() {
     effort: guessEffort(text),
     createdAt: Date.now() + i,
     inPlan,
+    due,
+    time,
   });
+
+  const bookToday = (d: GameData): GameData =>
+    d.gymPlans[today] ? d : { ...d, gymPlans: { ...d.gymPlans, [today]: suggestFor(d.split, new Date(), d.trained) } };
 
   const planItems = data.items.filter((i) => i.inPlan);
   const planOpen = prioritise(
@@ -231,7 +256,30 @@ export function useGameStore() {
   const actions = {
     setEnergy: (energy: number) => set((d) => ({ ...d, energy })),
     setFreeUntil: (freeUntil: number) => set((d) => ({ ...d, freeUntil })),
-    setGymToday: (gymToday: boolean) => set((d) => ({ ...d, gymToday, gymDay: today })),
+    /** HUD toggle: book or unbook today's gym session in the calendar. */
+    setGymToday: (on: boolean) =>
+      set((d) => {
+        if (on) return bookToday(d);
+        const gymPlans = { ...d.gymPlans };
+        delete gymPlans[today];
+        return { ...d, gymPlans };
+      }),
+
+    bookGym: (day: string, id: WorkoutId) => set((d) => ({ ...d, gymPlans: { ...d.gymPlans, [day]: id } })),
+    unbookGym: (day: string) =>
+      set((d) => {
+        const gymPlans = { ...d.gymPlans };
+        delete gymPlans[day];
+        return { ...d, gymPlans };
+      }),
+
+    /** Calendar: a task scheduled for a day (and optional time). */
+    addCalendarTask(day: string, text: string, time: string | null) {
+      if (!text.trim()) return;
+      set((d) => ({ ...d, items: [newItem('tasks', text.trim(), day === today, 0, day, time), ...d.items] }));
+    },
+
+    setProfile: (patch: Partial<Profile>) => set((d) => ({ ...d, profile: { ...d.profile, ...patch } })),
 
     /* ---------- Brain dump & plan ---------- */
 
@@ -241,7 +289,7 @@ export function useGameStore() {
       set((d) => {
         let next: GameData = { ...d, items: [...r.items.map((it, i) => newItem(it.kind, it.text, it.kind === 'tasks', i)), ...d.items] };
         if (r.until !== null) next.freeUntil = r.until;
-        if (r.gym) next = { ...next, gymToday: true, gymDay: today };
+        if (r.gym) next = bookToday(next);
         if (r.energy !== null) next.energy = r.energy;
         if (r.weighKg !== null) next = withWeighIn(next, r.weighKg);
         const mindXp = Math.min(25, 5 * r.items.length);
@@ -353,8 +401,6 @@ export function useGameStore() {
         return {
           ...res.next,
           active: null,
-          gymToday: true,
-          gymDay: today,
           sessions: [{ day: today, id: a.id, minutes, xp: total }, ...d.sessions].slice(0, 200),
           lastSummary: {
             name: w.name,
@@ -418,6 +464,8 @@ export function useGameStore() {
   const overallLevel = levelOf(data.xp.body + data.xp.mind + data.xp.grit);
   const doneToday = data.items.filter((i) => i.kind === 'tasks' && i.doneDay === today).length;
   const openTasks = data.items.filter((i) => i.kind === 'tasks' && !i.done).length;
+  const trainedToday = data.sessions.some((s) => s.day === today);
+  const gymToday = !!data.gymPlans[today] || trainedToday;
 
   return {
     ...data,
@@ -428,6 +476,8 @@ export function useGameStore() {
     planOpen,
     doneToday,
     openTasks,
+    gymToday,
+    trainedToday,
     bodyStats: statsOf(data),
     ...actions,
   };

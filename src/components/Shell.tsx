@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
-import { BACKGROUNDS, useAppearance } from '../state/appearance';
+import { Link, NavLink } from 'react-router-dom';
+import { useAppearance } from '../state/appearance';
 import { useGame } from '../state/game';
 import { useUi } from '../state/ui';
+import { shade, shift } from '../lib/color';
 import { TREES, xpIntoLevel, XP_PER_LEVEL } from '../lib/skills';
 import { BodyIcon, HudIcon, MindIcon, PlanIcon, SettingsIcon, SkillsIcon } from './Icons';
-import { Glass, Logo, XpBar } from './primitives';
+import { Glass, XpBar } from './primitives';
 
 export const SECTIONS = [
   { to: '/', label: 'HUD', Icon: HudIcon, end: true },
@@ -27,28 +28,32 @@ export function useIsDesktop(minWidth = 1024) {
   return match;
 }
 
-/** Blurred colour blobs behind everything. */
-export function Backdrop({ desktop }: { desktop: boolean }) {
+/** Where each blob starts (it then orbits across the screen). */
+const ANCHORS = [
+  { left: '35%', top: '-25%' },
+  { left: '-30%', top: '30%' },
+  { left: '30%', top: '55%' },
+  { left: '-20%', top: '-20%' },
+];
+
+/**
+ * Large blurred colour blobs from the chosen palette. They orbit on
+ * crossing paths and blend (screen) where they overlap.
+ */
+export function Backdrop() {
   const { appearance } = useAppearance();
-  const [a, b, c] = BACKGROUNDS[appearance.background].blobs;
-  const blob = (core: string, edge: string) => `radial-gradient(circle, ${core} 0%, ${edge} 45%, transparent 70%)`;
+  const p = appearance.palette;
+  // One colour still gets movement: three tones of it.
+  const colors = p.length === 1 ? [p[0], shift(p[0], 24, -0.1), shift(p[0], -24, 0.05)] : p;
   return (
     <div className="backdrop" aria-hidden="true">
-      {desktop ? (
-        <>
-          <div className="backdrop__blob" style={{ width: 900, height: 700, right: -260, top: -300, background: blob(...a), filter: 'blur(30px)' }} />
-          <div className="backdrop__blob" style={{ width: 700, height: 700, left: -300, bottom: -340, background: blob(...b), filter: 'blur(30px)', opacity: 0.8 }} />
-        </>
-      ) : (
-        <>
-          <div className="backdrop__blob" style={{ width: 420, height: 420, right: -180, top: -140, background: blob(...a), filter: 'blur(20px)', opacity: 0.9 }} />
-          <div className="backdrop__blob" style={{ width: 380, height: 380, left: -200, top: 360, background: blob(...b), filter: 'blur(24px)', opacity: 0.7 }} />
-          <div
-            className="backdrop__blob"
-            style={{ width: 300, height: 300, right: -140, bottom: -80, background: `radial-gradient(circle, ${c[0]} 0%, ${c[1]} 50%, transparent 72%)`, filter: 'blur(30px)', opacity: 0.55 }}
-          />
-        </>
-      )}
+      {colors.map((c, i) => (
+        <div
+          key={i}
+          className={`backdrop__blob backdrop__blob--${i + 1}`}
+          style={{ ...ANCHORS[i], background: `radial-gradient(circle, ${c} 0%, ${shade(c, 0.55)} 38%, transparent 66%)` }}
+        />
+      ))}
     </div>
   );
 }
@@ -75,13 +80,42 @@ export function SettingsButton() {
   );
 }
 
+export function Avatar({ size = 34 }: { size?: number }) {
+  const { profile } = useGame();
+  const initials = profile.name.trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+  return profile.photo ? (
+    <img src={profile.photo} alt="" width={size} height={size} style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover', flex: 'none' }} />
+  ) : (
+    <span
+      aria-hidden="true"
+      style={{ width: size, height: size, borderRadius: '50%', display: 'grid', placeItems: 'center', flex: 'none', background: 'var(--solid)', color: 'var(--on-solid)', fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: size * 0.38 }}
+    >
+      {initials || 'HQ'}
+    </span>
+  );
+}
+
+/** Avatar + level, links to the profile. */
+export function ProfilePill() {
+  const { overallLevel, profile } = useGame();
+  return (
+    <Link to="/profile" className="level-pill glass" style={{ textDecoration: 'none', color: 'var(--text)', paddingLeft: 4, paddingRight: 12 }} aria-label={`Profile · level ${overallLevel}`}>
+      <Avatar size={26} />
+      <span style={{ maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{profile.name || 'Profile'}</span>
+      <span className="label" style={{ color: 'var(--text)' }}>
+        LV {overallLevel}
+      </span>
+    </Link>
+  );
+}
+
 export function Sidebar() {
   const game = useGame();
   const order = ['body', 'mind', 'grit'] as const;
   return (
     <aside className="sidebar">
       <div className="row">
-        <Logo />
+        <ProfilePill />
         <SettingsButton />
       </div>
       <nav aria-label="Sections" className="sidenav glass">
@@ -103,10 +137,10 @@ export function Sidebar() {
   );
 }
 
-export function TopBar({ right }: { right?: ReactNode }) {
+export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode }) {
   return (
     <div className="topbar">
-      <Logo />
+      <span className="topbar__left">{left}</span>
       {right && <span className="topbar__right">{right}</span>}
     </div>
   );

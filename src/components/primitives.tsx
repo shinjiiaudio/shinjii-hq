@@ -50,17 +50,6 @@ export function Hero({
   );
 }
 
-export function Logo() {
-  return (
-    <span aria-label="HQ" role="img" className="logo">
-      <span />
-      <span />
-      <span />
-      <span />
-    </span>
-  );
-}
-
 export function LevelPill({ level }: { level: number }) {
   return (
     <span className="level-pill glass" aria-label={`Level ${level}`}>

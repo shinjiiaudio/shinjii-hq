@@ -2,7 +2,8 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Backdrop, Sidebar, TabBar, useIsDesktop } from './components/Shell';
 import Hud from './screens/Hud';
 import Plan from './screens/Plan';
-import PlanMonth from './screens/PlanMonth';
+import Calendar from './screens/Calendar';
+import Profile from './screens/Profile';
 import { Fuel, Session, Training } from './screens/Body';
 import Mind from './screens/Mind';
 import Skills from './screens/Skills';
@@ -37,7 +38,9 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Hud desktop={desktop} />} />
       <Route path="/plan" element={<Plan />} />
-      <Route path="/plan/month" element={<PlanMonth />} />
+      <Route path="/plan/calendar" element={<Calendar />} />
+      <Route path="/plan/month" element={<Navigate to="/plan/calendar" replace />} />
+      <Route path="/profile" element={<Profile />} />
       <Route path="/body" element={<Training />} />
       <Route path="/body/fuel" element={<Fuel />} />
       <Route path="/body/session" element={<Training />} />
@@ -49,7 +52,7 @@ export default function App() {
 
   return (
     <>
-      <Backdrop desktop={desktop} />
+      <Backdrop />
       <div className="app" aria-hidden={inSession || undefined}>
         {desktop ? (
           <div className="desktop">

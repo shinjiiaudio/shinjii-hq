@@ -48,7 +48,7 @@
   /* User-tunable (overridden inline by AppearanceProvider) */
   --accent: var(--lime);
   --glow: 0.7;
-  --motion-duration: 40s;
+  --motion-duration: 20s;
 
   /* Radii */
   --r-pill: 999px;
@@ -82,8 +82,4 @@
   --violet: #6a4bd8;
   --ember: #c4361a;
   --sky: #0a6fa3;
-}
-
-:root[data-glass='off'] {
-  --glass-blur: none;
 }

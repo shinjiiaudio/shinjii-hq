@@ -30,9 +30,9 @@ export default function Plan() {
     <div className="screen">
       <TopBar
         right={
-          <Link to="/plan/month" className="pill glass">
+          <Link to="/plan/calendar" className="pill glass">
             <CalendarIcon />
-            Month
+            Calendar
           </Link>
         }
       />

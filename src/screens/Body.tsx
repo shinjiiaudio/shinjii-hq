@@ -13,7 +13,7 @@ import {
   fmtWeight,
   isBodyweight,
   MUSCLES,
-  plannedFor,
+  suggestFor,
   readiness,
   recoveryPct,
   SPLIT_IDS,
@@ -86,18 +86,20 @@ export function Training() {
   const today = new Date();
   const monday = addDays(today, -weekdayMon(today));
   const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
-  const planned = plannedFor(game.split, today);
+  // Only calendar bookings count as planned; the split just suggests.
+  const booked = game.gymPlans[dayKey(today)] ?? null;
+  const suggested = suggestFor(game.split, today, game.trained);
   const options = splitWorkouts(game.split).sort((a, b) => readiness(b, game.trained) - readiness(a, game.trained));
   const [pick, setPick] = useState<WorkoutId | null>(null);
-  const id: WorkoutId = pick && options.includes(pick) ? pick : planned !== 'rest' ? planned : options[0];
+  const id: WorkoutId = pick ?? booked ?? suggested;
   const w = WORKOUTS[id];
   const ready = readiness(id, game.trained);
-  const maxXp = w.ex.length * game.setsPerExercise * 10 + 50 + w.ex.length * 15 + (id === planned ? 25 : 0) + 10;
+  const maxXp = w.ex.length * game.setsPerExercise * 10 + 50 + w.ex.length * 15 + (id === booked ? 25 : 0) + 10;
   const trainedDays = new Set(game.sessions.map((s) => s.day));
 
   const swap = () => setPick(options[(options.indexOf(id) + 1) % options.length]);
   const start = () => {
-    game.startSession(id, id === planned);
+    game.startSession(id, id === booked);
     navigate('/body/session');
   };
 
@@ -110,6 +112,7 @@ export function Training() {
           const isToday = sameDay(d, today);
           const past = d < today && !isToday;
           const did = trainedDays.has(dayKey(d));
+          const bookedDay = game.gymPlans[dayKey(d)];
           return (
             <li
               key={d.toISOString()}
@@ -129,7 +132,9 @@ export function Training() {
               <span className="heavy" style={{ fontSize: 15 }}>
                 {d.getDate()}
               </span>
-              <span style={{ fontSize: 9 }}>{did ? '✓' : dayShort(SPLIT_TEMPLATES[game.split][i])}</span>
+              <span style={{ fontSize: 9, fontWeight: bookedDay ? 700 : 400, opacity: did || bookedDay ? 1 : 0.5 }}>
+                {did ? '✓' : bookedDay ? dayShort(bookedDay) : dayShort(SPLIT_TEMPLATES[game.split][i])}
+              </span>
             </li>
           );
         })}
@@ -151,7 +156,7 @@ export function Training() {
       ) : (
         <Hero tone="blue">
           <div className="row">
-            <span className="label label--strong">{planned === 'rest' ? 'Rest day · or train anyway' : id === planned ? 'Planned today' : 'Swapped in'}</span>
+            <span className="label label--strong">{game.trainedToday ? 'Trained today ✓ · go again?' : id === booked ? 'Booked today' : pick ? 'Swapped in' : `Suggested by ${game.split}`}</span>
             <span className="label label--strong">~{estMinutes(id, game.setsPerExercise)} min</span>
           </div>
           <div style={{ display: 'grid', justifyItems: 'center', gap: 2, marginTop: -4 }}>

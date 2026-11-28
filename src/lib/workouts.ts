@@ -111,6 +111,13 @@ export function readiness(id: WorkoutId, trained: Partial<Record<Muscle, string>
   return Math.round(m.reduce((s, k) => s + recoveryPct(trained[k]), 0) / m.length);
 }
 
+/** The split's workout for a day, or the most-recovered one on rest days. */
+export function suggestFor(split: SplitId, d: Date, trained: Partial<Record<Muscle, string>>): WorkoutId {
+  const planned = plannedFor(split, d);
+  if (planned !== 'rest') return planned;
+  return splitWorkouts(split).sort((a, b) => readiness(b, trained) - readiness(a, trained))[0];
+}
+
 /* ---------------- Session XP ---------------- */
 
 export interface XpLine {

@@ -22,4 +22,7 @@ src/
 ```
 
 Below 1024px the app uses the phone layout with a bottom tab bar; above it, the desktop sidebar layout.
-All state is kept in `localStorage` (`hq.appearance`, `hq.game`).
+All state is kept in `localStorage` (`hq.appearance`, `hq.game`). Profile → Your data downloads a JSON
+backup, imports one, or resets everything (with a confirmation step).
+
+The live build is published to GitHub Pages by `.github/workflows/deploy.yml` on every push to `main`.

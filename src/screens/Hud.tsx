@@ -1,15 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { DotBar, DotDome, Glass, Hero, LevelPill, Switch } from '../components/primitives';
+import { DotBar, DotDome, Glass, Hero, Switch, XpBar } from '../components/primitives';
 import { PlanIcon } from '../components/Icons';
-import { SettingsButton, TopBar } from '../components/Shell';
+import { ProfilePill, SettingsButton, TopBar } from '../components/Shell';
 import { useGame } from '../state/game';
-import { duration, minutesNow } from '../lib/time';
+import { dayKey, duration, minutesNow } from '../lib/time';
 import { EFFORT_LABEL, energyStrategy } from '../lib/priority';
-import { dayName, estMinutes, plannedFor, readiness, splitWorkouts, WORKOUTS, type WorkoutId } from '../lib/workouts';
+import { fmt } from '../lib/fuel';
+import { goalProgress } from '../lib/bodySkills';
+import { TREES, xpIntoLevel, XP_PER_LEVEL } from '../lib/skills';
+import { estMinutes, readiness, suggestFor, WORKOUTS, type WorkoutId } from '../lib/workouts';
 
 const ENERGY = ['Drained', 'Low', 'Okay', 'Good', 'Charged'];
-const STEPS = ['Energy', 'Time', 'Fixed', 'Build'];
 const DAY_END = 23 * 60 + 59;
 
 function useNow() {
@@ -27,13 +29,11 @@ const fromHHMM = (s: string) => {
   return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
 };
 
-/** Today's planned workout for the chosen split (best-ready one on rest days). */
-function useTodayWorkout(): { id: WorkoutId; rest: boolean } {
-  const { split, trained } = useGame();
-  const planned = plannedFor(split, new Date());
-  if (planned !== 'rest') return { id: planned, rest: false };
-  const best = splitWorkouts(split).sort((a, b) => readiness(b, trained) - readiness(a, trained))[0];
-  return { id: best, rest: true };
+/** Today's gym: what you booked, otherwise the split's suggestion. */
+function useTodayGym(): { id: WorkoutId; booked: boolean } {
+  const { split, trained, gymPlans } = useGame();
+  const booked = gymPlans[dayKey()];
+  return booked ? { id: booked, booked: true } : { id: suggestFor(split, new Date(), trained), booked: false };
 }
 
 function EnergyCard() {
@@ -50,7 +50,7 @@ function EnergyCard() {
             {ENERGY[energy - 1]}
           </div>
         </div>
-        <span className="label">{energy} / 5</span>
+        <span className="label">{energyStrategy(energy)}</span>
       </div>
 
       <div role="radiogroup" aria-label="Energy level" style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 128 }}>
@@ -77,25 +77,15 @@ function EnergyCard() {
           );
         })}
       </div>
-      <div style={{ display: 'flex', gap: 8 }} aria-hidden="true">
-        {ENERGY.map((name, i) => (
-          <span key={name} className="label" style={{ flex: 1, textAlign: 'center', fontSize: 9, color: i + 1 === energy ? 'var(--text)' : 'var(--faint)' }}>
-            {name}
-          </span>
-        ))}
-      </div>
-      <span className="label" style={{ textAlign: 'center' }}>
-        {energyStrategy(energy)}
-      </span>
 
       <div className="divider" />
 
       <div className="row">
-        <label htmlFor="free-until" className="label label--strong">
+        <label htmlFor="free-until" className="label label--strong" style={{ whiteSpace: 'nowrap' }}>
           Free until
         </label>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span className="muted" style={{ fontSize: 13 }}>
+          <span className="muted" style={{ fontSize: 13, textAlign: 'right' }}>
             {duration(until - now)} from now
           </span>
           <input
@@ -115,18 +105,6 @@ function EnergyCard() {
   );
 }
 
-function Steps() {
-  return (
-    <ol aria-label="Planning steps" className="row" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-      {STEPS.map((s, i) => (
-        <li key={s} aria-current={i === 0 ? 'step' : undefined} style={{ fontSize: 13, fontWeight: 500, color: i === 0 ? 'var(--text)' : 'var(--faint)' }}>
-          {s}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 /** Top task for current energy. */
 function UpNext() {
   const { planOpen } = useGame();
@@ -143,40 +121,126 @@ function UpNext() {
   );
 }
 
-function StreakTile({ big = 36 }: { big?: number }) {
-  const { streak } = useGame();
+/** Glass tile that links somewhere. */
+function Tile({ to, label, children }: { to: string; label: string; children: ReactNode }) {
   return (
-    <Glass radius={big > 36 ? 26 : 24} padding={big > 36 ? 16 : 14}>
-      <div className="stack">
-        <span className="label label--strong">Daily streak</span>
-        <div className="row row--baseline" style={{ justifyContent: 'flex-start', gap: 6 }}>
-          <div className="big" style={{ fontSize: big }}>
-            {streak}
-          </div>
-          <span className="label">days</span>
-        </div>
-        <DotBar value={Math.min(1, streak / 7)} color="var(--accent)" label="Week streak progress" />
-      </div>
-    </Glass>
+    <Link to={to} className="glass" style={{ borderRadius: 24, padding: 14, textDecoration: 'none', color: 'var(--text)', display: 'grid', gap: 10, alignContent: 'start' }}>
+      <span className="label label--strong">{label}</span>
+      {children}
+    </Link>
   );
 }
 
-function PhoneHud() {
+function StreakTile() {
+  const { streak, bestStreak } = useGame();
+  return (
+    <Tile to="/profile" label="Daily streak">
+      <div className="row row--baseline" style={{ justifyContent: 'flex-start', gap: 6 }}>
+        <div className="big" style={{ fontSize: 36 }}>
+          {streak}
+        </div>
+        <span className="label">days · best {Math.max(streak, bestStreak)}</span>
+      </div>
+      <DotBar value={Math.min(1, streak / 7)} color="var(--accent)" label="Week streak progress" />
+    </Tile>
+  );
+}
+
+function GymTile() {
   const game = useGame();
+  const { id, booked } = useTodayGym();
+  return (
+    <Hero tone="blue" radius={24} padding={14}>
+      <div className="row">
+        <span className="label label--strong">Gym today</span>
+        <Switch checked={booked || game.trainedToday} onChange={game.setGymToday} label="Book the gym for today" />
+      </div>
+      <div className="big" style={{ fontSize: 28 }}>
+        {WORKOUTS[id].name}
+      </div>
+      <span className="label label--strong">{game.trainedToday ? 'Done today ✓' : booked ? `Booked · ${readiness(id, game.trained)}% ready` : 'Not booked · suggested'}</span>
+    </Hero>
+  );
+}
+
+function FuelTile() {
+  const { totals, targets } = useGame();
+  return (
+    <Tile to="/body/fuel" label="Fuel today">
+      <div className="row row--baseline" style={{ justifyContent: 'flex-start', gap: 6 }}>
+        <div className="big" style={{ fontSize: 28 }}>
+          {fmt(totals.kcal)}
+        </div>
+        <span className="label">/ {fmt(targets.kcal)} kcal</span>
+      </div>
+      <DotBar value={totals.protein / targets.protein} color="var(--lime)" height={10} label="Protein progress" />
+      <span className="label">
+        Protein {Math.round(totals.protein)} / {targets.protein} g
+      </span>
+    </Tile>
+  );
+}
+
+function WeightTile() {
+  const game = useGame();
+  return (
+    <Tile to="/profile" label="Weight">
+      <div className="row row--baseline" style={{ justifyContent: 'flex-start', gap: 6 }}>
+        <div className="big" style={{ fontSize: 28 }}>
+          {game.fuelGoal.nowKg}
+        </div>
+        <span className="label">→ {game.fuelGoal.goalKg} kg</span>
+      </div>
+      <DotBar value={goalProgress(game.bodyStats)} color="var(--ember)" height={10} label="Progress to goal weight" />
+      <span className="label">{Math.round(goalProgress(game.bodyStats) * 100)}% of the way</span>
+    </Tile>
+  );
+}
+
+function MindTile() {
+  const { items } = useGame();
+  const open = (k: string) => items.filter((i) => i.kind === k && !i.done).length;
+  const cells: [string, number][] = [
+    ['Tasks', open('tasks')],
+    ['Ideas', open('ideas')],
+    ['Notes', open('notes')],
+    ['Worries', open('worries')],
+  ];
+  return (
+    <Tile to="/mind" label="Mind">
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, textAlign: 'center' }}>
+        {cells.map(([l, n]) => (
+          <div key={l} style={{ display: 'grid', gap: 2 }}>
+            <div className="big" style={{ fontSize: 24 }}>
+              {n}
+            </div>
+            <span className="label">{l}</span>
+          </div>
+        ))}
+      </div>
+    </Tile>
+  );
+}
+
+function XpTile() {
+  const { xp } = useGame();
+  return (
+    <Tile to="/skills" label="Levels">
+      {(['body', 'mind', 'grit'] as const).map((t) => (
+        <XpBar key={t} name={`${TREES[t].name} · LV ${Math.floor(xp[t] / XP_PER_LEVEL) + 1}`} color={TREES[t].color} current={xpIntoLevel(xp[t])} max={XP_PER_LEVEL} />
+      ))}
+    </Tile>
+  );
+}
+
+const grid2 = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 } as const;
+
+function PhoneHud() {
   const navigate = useNavigate();
-  const { id, rest } = useTodayWorkout();
   return (
     <div className="screen">
-      <TopBar
-        right={
-          <>
-            <SettingsButton />
-            <LevelPill level={game.overallLevel} />
-          </>
-        }
-      />
+      <TopBar left={<ProfilePill />} right={<SettingsButton />} />
       <EnergyCard />
-      <Steps />
       <UpNext />
       <div style={{ display: 'flex', gap: 10 }}>
         <button type="button" className="btn btn--primary btn--block" onClick={() => navigate('/plan')}>
@@ -186,19 +250,14 @@ function PhoneHud() {
           <PlanIcon />
         </button>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+      <div style={grid2}>
         <StreakTile />
-        <Hero tone="blue" radius={24} padding={14}>
-          <div className="row">
-            <span className="label label--strong">Gym today</span>
-            <Switch checked={game.gymToday} onChange={game.setGymToday} label="Going to the gym today" />
-          </div>
-          <div className="big" style={{ fontSize: 28 }}>
-            {rest ? dayName('rest') : WORKOUTS[id].name}
-          </div>
-          <span className="label label--strong">{rest ? `or ${WORKOUTS[id].name}` : `${readiness(id, game.trained)}% ready`}</span>
-        </Hero>
+        <GymTile />
+        <FuelTile />
+        <WeightTile />
       </div>
+      <MindTile />
+      <XpTile />
     </div>
   );
 }
@@ -206,17 +265,16 @@ function PhoneHud() {
 function DesktopHud() {
   const game = useGame();
   const navigate = useNavigate();
-  const { id, rest } = useTodayWorkout();
+  const { id, booked } = useTodayGym();
   const w = WORKOUTS[id];
   const start = () => {
-    if (!game.active) game.startSession(id, !rest);
+    if (!game.active) game.startSession(id, booked);
     navigate('/body/session');
   };
   return (
     <div className="hud-grid">
       <div>
         <EnergyCard />
-        <Steps />
         <UpNext />
         <div style={{ display: 'flex', gap: 10 }}>
           <button type="button" className="btn btn--primary" onClick={() => navigate('/plan')}>
@@ -226,11 +284,16 @@ function DesktopHud() {
             Open plan
           </button>
         </div>
+        <div style={grid2}>
+          <FuelTile />
+          <WeightTile />
+        </div>
+        <MindTile />
       </div>
       <div>
         <Hero tone="blue" padding={20}>
           <div className="row">
-            <span className="label label--strong">{rest ? 'Rest day · or train anyway' : 'Gym today'}</span>
+            <span className="label label--strong">{game.trainedToday ? 'Done today ✓' : booked ? 'Booked today' : 'Not booked · suggested'}</span>
             <span className="label label--strong">~{estMinutes(id, game.setsPerExercise)} min</span>
           </div>
           <div style={{ display: 'grid', justifyItems: 'center' }}>
@@ -248,16 +311,11 @@ function DesktopHud() {
             {game.active ? 'Resume workout' : 'Start workout'}
           </button>
         </Hero>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-          <StreakTile big={40} />
-          <Hero tone="magenta" radius={26} padding={16}>
-            <span className="label label--strong">Mind</span>
-            <div className="big" style={{ fontSize: 40 }}>
-              {game.openTasks}
-            </div>
-            <span className="label label--strong">open tasks</span>
-          </Hero>
+        <div style={grid2}>
+          <StreakTile />
+          <GymTile />
         </div>
+        <XpTile />
       </div>
     </div>
   );

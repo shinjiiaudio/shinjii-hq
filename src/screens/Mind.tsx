@@ -79,7 +79,9 @@ export default function Mind() {
   return (
     <div className="screen">
       <TopBar right={<span className="label label--strong">Mind · LV {levelOf(game.xp.mind)}</span>} />
-      <h1 style={{ margin: 0, textAlign: 'center', fontSize: 26, fontWeight: 500 }}>Brain dump</h1>
+      <h1 className="title" style={{ textAlign: 'center', fontSize: 30, fontWeight: 800 }}>
+        Brain dump
+      </h1>
 
       <div role="tablist" aria-label="Filed under" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 8 }}>
         {KINDS.map((k) => (

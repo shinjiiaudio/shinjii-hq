@@ -1,18 +1,18 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { usePersistentState } from './persist';
+import type { Harmony } from '../lib/color';
 
 export type ThemeMode = 'dark' | 'light' | 'auto';
-export type BackgroundId = 'midnight' | 'violet' | 'magenta' | 'ember' | 'aurora' | 'mono';
 
-/** Three glow blobs per background: [core, edge]. */
-export const BACKGROUNDS: Record<BackgroundId, { label: string; swatch: [string, string]; blobs: [string, string][] }> = {
-  midnight: { label: 'Midnight', swatch: ['#2f4bff', '#7a3cff'], blobs: [['#2f4bff', '#1b1f8f'], ['#7a3cff', '#3a1a8a'], ['#c13cc9', '#4a145a']] },
-  violet: { label: 'Violet', swatch: ['#7a3cff', '#d14bd8'], blobs: [['#7a3cff', '#3a1a8a'], ['#d14bd8', '#4a1456'], ['#2f4bff', '#1b1f8f']] },
-  magenta: { label: 'Magenta', swatch: ['#d14bd8', '#ff5a3d'], blobs: [['#d14bd8', '#4a1456'], ['#ff5a3d', '#5a1a10'], ['#7a3cff', '#3a1a8a']] },
-  ember: { label: 'Ember', swatch: ['#ff5a3d', '#ffb03a'], blobs: [['#ff5a3d', '#5a1a10'], ['#ffb03a', '#5a3a10'], ['#d14bd8', '#4a1456']] },
-  aurora: { label: 'Aurora', swatch: ['#14c8a0', '#2f4bff'], blobs: [['#14c8a0', '#0a4a3a'], ['#2f4bff', '#1b1f8f'], ['#7a3cff', '#3a1a8a']] },
-  mono: { label: 'Mono', swatch: ['#8a8fa8', '#2a2d3a'], blobs: [['#8a8fa8', '#2a2d3a'], ['#5a5f78', '#1a1c26'], ['#8a8fa8', '#2a2d3a']] },
-};
+/** Quick-start palettes (1–4 colours each). */
+export const PALETTE_PRESETS: { id: string; label: string; colors: string[] }[] = [
+  { id: 'midnight', label: 'Midnight', colors: ['#2f4bff', '#7a3cff', '#c13cc9'] },
+  { id: 'violet', label: 'Violet', colors: ['#7a3cff', '#d14bd8', '#2f4bff'] },
+  { id: 'magenta', label: 'Magenta', colors: ['#d14bd8', '#ff5a3d', '#7a3cff'] },
+  { id: 'ember', label: 'Ember', colors: ['#ff5a3d', '#ffb03a', '#d14bd8'] },
+  { id: 'aurora', label: 'Aurora', colors: ['#14c8a0', '#2f4bff', '#7a3cff'] },
+  { id: 'mono', label: 'Mono', colors: ['#8a8fa8'] },
+];
 
 export const ACCENTS = [
   { id: 'lime', label: 'Lime', color: '#d4ff4a' },
@@ -25,23 +25,26 @@ export const ACCENTS = [
 
 export interface Appearance {
   theme: ThemeMode;
-  background: BackgroundId;
+  palette: string[]; // 1..4 hex colours for the background
+  harmony: Harmony;
   glow: number; // 0..1
-  accent: string; // hex
-  motion: number; // 0 = still, .5 = slow, 1 = fast
-  frosted: boolean;
+  accent: string;
+  motion: number; // 0 = still … 1 = fastest
 }
 
 const DEFAULTS: Appearance = {
   theme: 'dark',
-  background: 'midnight',
+  palette: PALETTE_PRESETS[0].colors,
+  harmony: 'custom',
   glow: 0.7,
   accent: '#d4ff4a',
   motion: 0.5,
-  frosted: true,
 };
 
-export const motionLabel = (m: number) => (m < 0.17 ? 'Still' : m < 0.75 ? 'Slow' : 'Fast');
+export const motionLabel = (m: number) => (m < 0.05 ? 'Still' : m < 0.4 ? 'Slow' : m < 0.75 ? 'Flowing' : 'Fast');
+
+/** Seconds per drift cycle: 36s at the slow end, 5s at full speed. */
+export const motionSeconds = (m: number) => Math.round((36 - m * 31) * 10) / 10;
 
 const Ctx = createContext<{
   appearance: Appearance;
@@ -62,24 +65,34 @@ function useSystemTheme() {
   return light ? 'light' : 'dark';
 }
 
+/** Carry over settings saved before palettes existed. */
+function migrate(a: Appearance & { background?: string; frosted?: boolean }): Appearance {
+  const { background, frosted: _frosted, ...rest } = a;
+  void _frosted;
+  if (!a.palette?.length && background) {
+    const preset = PALETTE_PRESETS.find((p) => p.id === background);
+    return { ...rest, palette: preset?.colors ?? DEFAULTS.palette };
+  }
+  return { ...DEFAULTS, ...rest };
+}
+
 export function AppearanceProvider({ children }: { children: ReactNode }) {
-  const [appearance, setAppearance] = usePersistentState<Appearance>('hq.appearance', DEFAULTS);
+  const [stored, setAppearance] = usePersistentState<Appearance>('hq.appearance', DEFAULTS);
+  const appearance = migrate(stored);
   const system = useSystemTheme();
   const resolvedTheme = appearance.theme === 'auto' ? system : appearance.theme;
 
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = resolvedTheme;
-    root.dataset.glass = appearance.frosted ? 'on' : 'off';
-    root.dataset.motion = motionLabel(appearance.motion).toLowerCase();
+    root.dataset.motion = appearance.motion < 0.05 ? 'still' : 'moving';
     root.style.setProperty('--accent', appearance.accent);
     root.style.setProperty('--glow', String(appearance.glow));
-    // Fast ≈ 12s per drift cycle, slow ≈ 40s.
-    root.style.setProperty('--motion-duration', `${Math.round(60 - appearance.motion * 48)}s`);
+    root.style.setProperty('--motion-duration', `${motionSeconds(appearance.motion)}s`);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolvedTheme === 'light' ? '#f2f3fb' : '#05060c');
-  }, [appearance, resolvedTheme]);
+  }, [appearance.accent, appearance.glow, appearance.motion, resolvedTheme]);
 
-  const update = (patch: Partial<Appearance>) => setAppearance((a) => ({ ...a, ...patch }));
+  const update = (patch: Partial<Appearance>) => setAppearance((a) => ({ ...migrate(a), ...patch }));
 
   return <Ctx.Provider value={{ appearance, resolvedTheme, update }}>{children}</Ctx.Provider>;
 }
